@@ -1,4 +1,5 @@
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
 import joblib
 import os
 import sys
@@ -6,12 +7,18 @@ import numpy as np
 from pydantic import BaseModel
 from typing import List
 
-sys.path.append(os.path.join(os.path.dirname(__file__), 'src'))
-app = FastAPI(
-    title="Time Series Forecasting API",
-    description="API to serve predictions from the trained forecasting models for each state.",
-    version="1.0.0"
-)
+# CRITICAL FIX: Add 'src' to path and import models so joblib can load the .pkl files
+sys.path.append(os.path.abspath("src"))
+from models.arima_model import ARIMAModel
+from models.prophet_model import ProphetModel
+from models.xgboost_model import XGBoostModel
+from models.lstm_model import LSTMModel
+from models.lightgbm_model import LightGBMModel
+import pandas as pd
+from functools import lru_cache
+from src.data_processing import clean_total_column, aggregate_weekly
+
+app = FastAPI(title="State Sales Forecasting API")
 
 class ForecastResponse(BaseModel):
     state: str
@@ -19,24 +26,26 @@ class ForecastResponse(BaseModel):
     forecast_steps: int
     predictions: List[float]
 
-@app.get("/")
-def read_root():
-    return {"message": "Welcome to the Forecasting API. Use /docs to see endpoints."}
+@app.get("/", response_class=HTMLResponse)
+async def get_ui():
+    try:
+        with open("index.html", "r") as f:
+            return f.read()
+    except FileNotFoundError:
+        return "<h1>Error: index.html not found!</h1>"
 
 @app.get("/forecast/{state}", response_model=ForecastResponse)
 def get_forecast(state: str, steps: int = 8):
-    """
-    Get forecast for the specified state for the next `steps` weeks.
-    """
-    model_path = f"saved_models/{state.replace(' ', '_')}_best_model.pkl"
-    if not os.path.exists(model_path):
-        raise HTTPException(status_code=404, detail=f"Model for state '{state}' not found.")
-        
-    artifact = joblib.load(model_path)
-    model = artifact['model']
-    model_name = artifact['model_name']
-    
     try:
+        model_filename = state.replace(" ", "_")
+        model_path = f"saved_models/{model_filename}_best_model.pkl"
+        if not os.path.exists(model_path):
+            raise HTTPException(status_code=404, detail=f"Model for state '{state}' not found.")
+            
+        artifact = joblib.load(model_path)
+        model = artifact['model']
+        model_name = artifact['model_name']
+        
         if model_name == 'Prophet':
             preds = model.forecast(steps, artifact['last_date'])
         elif model_name in ['XGBoost', 'LightGBM']:
@@ -58,6 +67,26 @@ def get_forecast(state: str, steps: int = 8):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error generating forecast: {str(e)}")
 
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+@lru_cache(maxsize=1)
+def get_historical_data():
+    df = pd.read_csv("Forecasting Case- Study.xlsx - Sheet1.csv")
+    df = clean_total_column(df)
+    df = aggregate_weekly(df)
+    return df
+
+@app.get("/history/{state}")
+def get_history(state: str, weeks: int = 8):
+    try:
+        df = get_historical_data()
+        state_df = df[df['State'] == state].tail(weeks)
+        if state_df.empty:
+            raise HTTPException(status_code=404, detail=f"No history found for state '{state}'")
+            
+        return {
+            "state": state,
+            "dates": state_df['Date'].dt.strftime('%Y-%m-%d').tolist(),
+            "actuals": state_df['Total'].tolist()
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error fetching history: {str(e)}")
+

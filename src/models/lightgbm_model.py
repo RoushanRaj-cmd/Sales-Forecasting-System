@@ -36,9 +36,7 @@ class LightGBMModel:
         return self.model.predict(X_val)
 
     def forecast(self, steps, last_train_row):
-        """
-        Iterative forecasting for LightGBM
-        """
+        """Iterative forecasting for LightGBM"""
         predictions = []
         current_row = last_train_row.copy()
         
@@ -50,12 +48,10 @@ class LightGBMModel:
         current_week = current_row['weekofyear']
 
         for step in range(steps):
-            # Update dates
             current_week += 1
             if current_week > 52:
                 current_week = 1
                 
-            # Compute new features
             lag_1 = history[-1]
             lag_2 = history[-2]
             lag_4 = history[-4]
