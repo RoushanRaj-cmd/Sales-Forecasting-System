@@ -1,75 +1,94 @@
-# End-to-End Time Series Forecasting System
+# Sales Forecasting System
 
-This repository contains a production-ready time series forecasting system designed to predict weekly sales volumes across 50 US states. 
+[![CI](https://github.com/RoushanRaj-cmd/Sales-Forecasting-System/actions/workflows/ci.yml/badge.svg)](https://github.com/RoushanRaj-cmd/Sales-Forecasting-System/actions/workflows/ci.yml)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-It implements an automated pipeline that processes raw data, engineers chronological features, dynamically tunes hyperparamters, and trains five distinct models per state. The winning models are serialized and deployed via a FastAPI REST service.
+Multi-model time-series forecasting pipeline and FastAPI serving layer that benchmarks five forecasting families per US state on weekly sales data, selects the lowest-RMSE winner per state, and serves interactive 8-week projections through a web dashboard.
 
-## Models Implemented
-* **Statistical**: ARIMA (via statsmodels)
-* **Additive/Fourier**: Prophet (via Facebook Prophet)
-* **Tree Ensembles**: XGBoost & LightGBM (with `RandomizedSearchCV` tuning)
-* **Deep Learning**: LSTM (via PyTorch)
+## Architecture
+
+```mermaid
+flowchart LR
+    RAW["data/sales_data.csv\nState-Level Sales"] --> PREP["Weekly Resampling (W-MON)\nlog1p + Lags + Rolling Stats"]
+    PREP --> SPLIT["Chronological Split\n(Last 8 Weeks Holdout)"]
+    SPLIT --> TOURN["Per-State Model Tournament\nARIMA · Prophet · XGBoost · LightGBM · LSTM"]
+    TOURN --> EVAL["RMSE / WAPE / Bias Selection"]
+    EVAL --> STORE["saved_models/\nBest Artifact + CSV Report"]
+    STORE --> API["FastAPI Service\n/forecast · /history · /metrics · /health"]
+    API --> UI["frontend/index.html\nInteractive Chart & KPI Cards"]
+```
+
+## Verified Benchmarks (43 US States, 8-Week Holdout)
+
+Aggregated directly from [`saved_models/model_performance_report.csv`](saved_models/model_performance_report.csv):
+
+| Model Family | Mean Forecast Accuracy (`100 - WAPE`) | Mean WAPE (%) | Per-State Lowest-RMSE Wins |
+|---|---:|---:|---:|
+| PyTorch LSTM | **88.03%** | **11.97%** | 0 |
+| ARIMA (`statsmodels`) | 83.59% | 16.41% | 18 |
+| XGBoost (`RandomizedSearchCV`) | 79.38% | 20.62% | **22** |
+| LightGBM | 75.73% | 24.27% | 3 |
+| Prophet | 68.31% | 31.69% | 0 |
+
+*Note: Individual state models achieve up to **89.6%** accuracy. Winner selection optimizes RMSE, which penalizes peak-week outliers more heavily than WAPE.*
 
 ## Project Structure
+
 ```text
-Sales Forecasting System /
-|-- app.py                        # FastAPI application serving predictions
-|-- requirements.txt              # Project dependencies
-|-- saved_models/                 # Directory containing serialized best models (.pkl)
-|   |-- model_performance_report.csv
-|-- src/
-    |-- data_processing.py        # Pipeline for cleaning, aggregating, and splitting
-    |-- train.py                  # Orchestration script to train and evaluate models
-    |-- models/                   # Individual model wrappers
+.
+├── app.py                         # FastAPI server (/forecast, /history, /metrics, /states, /health)
+├── data/
+│   └── sales_data.csv             # Historical state-level sales dataset
+├── frontend/
+│   └── index.html                 # Interactive chart & KPI dashboard
+├── saved_models/
+│   └── model_performance_report.csv
+├── src/
+│   ├── data_processing.py         # Cleaning, weekly resampling, lag/rolling features
+│   ├── metrics.py                 # RMSE, WAPE, Bias, Accuracy evaluators
+│   ├── train.py                   # CLI training & per-state model selection
+│   └── models/                    # ARIMA, Prophet, XGBoost, LightGBM, LSTM wrappers
+├── tests/                         # Unit + FastAPI TestClient integration tests
+├── Dockerfile
+└── docker-compose.yml
 ```
 
-## Setup Instructions
+## Quickstart
 
-### 1. Environment Setup
-It is highly recommended to run this project inside a Python Virtual Environment to prevent dependency conflicts.
+### Local
 
 ```bash
-# Create a virtual environment
-python3 -m venv venv
-
-# Activate the virtual environment (Linux/Mac)
-source venv/bin/activate
-# Or on Windows: venv\Scripts\activate
-
-# Install dependencies
+python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
+
+# Train models (all 43 states, or pass --state for fast targeted runs)
+python -m src.train --state California Texas
+
+# Start API & dashboard
+uvicorn app:app --reload --port 8000
 ```
 
-### 2. Training the Models
-Ensure the raw data file (`Forecasting Case- Study.xlsx - Sheet1.csv`) is present in the root directory.
+Open `http://localhost:8000` for the dashboard, or `http://localhost:8000/docs` for Swagger UI.
 
-Run the training script to process the data, train all 250 models (5 models x 50 states), perform Time-Series cross-validation, and export the winners to the `saved_models/` folder.
+### Docker
 
 ```bash
-python src/train.py
+docker compose up --build
 ```
-*Note: Depending on your CPU, training may take 10-15 minutes as it performs RandomizedSearchCV hyperparameter tuning.*
 
-After training completes, review the `saved_models/model_performance_report.csv` for detailed WAPE, RMSE, Bias, and Accuracy metrics.
+## API Reference
 
-### 3. Running the FastAPI Service
-Once the models are saved, you can launch the API to serve 8-week forecasts dynamically.
+- `GET /` — Interactive forecasting dashboard
+- `GET /forecast/{state}?steps=8` — N-week forecast using the state's winning model
+- `GET /history/{state}?weeks=8` — Recent weekly historical actuals
+- `GET /states` — Available states in the dataset
+- `GET /metrics` — Verified model-family benchmark summary
+- `GET /health` — Service readiness and loaded model count
+
+## Testing & Linting
 
 ```bash
-uvicorn app:app --reload
+ruff check app.py src/data_processing.py src/metrics.py src/train.py tests
+pytest -v
 ```
-
-### 4. Testing the API
-You can test the API by opening another terminal and running a `curl` command for any state:
-
-```bash
-curl -X GET "http://127.0.0.1:8000/forecast/Texas"
-```
-Or simply open your browser and navigate to:
-`http://127.0.0.1:8000/docs` to use the interactive Swagger UI.
-
-## Methodologies
-Please see the `documentation.pdf` for a highly detailed breakdown of the methodologies used, including:
-* Target Logarithmic Scaling (`np.log1p`)
-* Avoidance of Data Leakage (Strict `ffill()` and `TimeSeriesSplit`)
-* Lag Feature definitions ($t-1$, $t-4$, $t-8$)
