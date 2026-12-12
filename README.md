@@ -10,32 +10,9 @@ Multi-model time-series forecasting pipeline and FastAPI serving layer that benc
 
 ## System Architecture
 
-```mermaid
----
-config:
-  flowchart:
-    htmlLabels: false
-    padding: 18
----
-flowchart TB
-    RAW["1. Raw Sales CSV\ndata/sales_data.csv"] --> CLEAN["2. Clean & Resample\nWeekly Totals"]
-    CLEAN --> FEAT["3. Feature Engineering\nlog1p + Lags + Rolling"]
-    FEAT --> SPLIT["4. Chronological Split\n8-Week Holdout"]
-
-    subgraph TOURN["5. Model Tournament (43 States)"]
-        M1["ARIMA"]
-        M2["Prophet"]
-        M3["XGBoost"]
-        M4["LightGBM"]
-        M5["PyTorch LSTM"]
-    end
-
-    SPLIT --> TOURN
-    TOURN --> EVAL["6. Evaluation\nRMSE / WAPE / Bias"]
-    EVAL --> STORE["7. Artifact Store\nBest .pkl + CSV"]
-    STORE --> API["8. FastAPI Server\n/forecast /history"]
-    API --> UI["9. Web Dashboard\nfrontend/index.html"]
-```
+<p align="center">
+  <img src="docs/architecture.svg" alt="Sales Forecasting System Architecture" width="100%" />
+</p>
 
 ---
 
