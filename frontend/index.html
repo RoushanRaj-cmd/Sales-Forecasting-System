@@ -282,8 +282,8 @@
 
             try {
                 const [forecastResponse, historyResponse] = await Promise.all([
-                    fetch(`/forecast/${state}`),
-                    fetch(`/history/${state}`)
+                    fetch(`/forecast/${encodeURIComponent(state)}`),
+                    fetch(`/history/${encodeURIComponent(state)}`)
                 ]);
                 
                 if (!forecastResponse.ok || !historyResponse.ok) {

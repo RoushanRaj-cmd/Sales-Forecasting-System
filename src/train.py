@@ -96,21 +96,31 @@ def train_and_select(
             continue
 
         results[state] = best_model_name
+
+        # Refit the winning model on the full state history so production forecasts start at t+1.
+        state_full = df[df["State"] == state].sort_values(by="Date")
+        try:
+            refit_model = _build_candidate_models()[best_model_name]
+            refit_model.fit(state_full)
+            production_model = refit_model
+            anchor_df = state_full
+        except Exception:
+            production_model = best_model
+            anchor_df = state_train
+
         recent_history = (
-            state_train["Total"].values[-8:]
-            if len(state_train) >= 8
-            else state_train["Total"].values
+            anchor_df["Total"].values[-8:] if len(anchor_df) >= 8 else anchor_df["Total"].values
         )
-        last_row = state_train.iloc[-1].copy() if not state_train.empty else None
+        last_row = anchor_df.iloc[-1].copy() if not anchor_df.empty else None
         if last_row is not None:
             last_row["recent_history"] = recent_history
 
         artifact = {
             "model_name": best_model_name,
-            "model": best_model,
+            "model": production_model,
             "last_train_row": last_row,
             "recent_history": recent_history,
-            "last_date": state_train["Date"].iloc[-1] if not state_train.empty else None,
+            "last_date": anchor_df["Date"].iloc[-1] if not anchor_df.empty else None,
         }
         joblib.dump(artifact, output_dir / f"{state.replace(' ', '_')}_best_model.pkl")
 

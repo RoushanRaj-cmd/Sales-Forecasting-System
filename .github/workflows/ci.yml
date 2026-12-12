@@ -17,6 +17,6 @@ jobs:
       - name: Install test dependencies
         run: pip install pytest ruff fastapi httpx joblib pandas numpy pydantic
       - name: Lint with ruff
-        run: ruff check app.py src/data_processing.py src/metrics.py src/train.py tests
+        run: ruff check .
       - name: Run unit & API tests
         run: pytest -v
