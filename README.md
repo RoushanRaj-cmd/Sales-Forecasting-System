@@ -11,12 +11,18 @@ Multi-model time-series forecasting pipeline and FastAPI serving layer that benc
 ## System Architecture
 
 ```mermaid
+---
+config:
+  flowchart:
+    htmlLabels: false
+    padding: 18
+---
 flowchart TB
-    RAW["1. Raw Sales CSV<br/>data/sales_data.csv"] --> CLEAN["2. Currency Cleaning &<br/>Monday Weekly Resampling"]
-    CLEAN --> FEAT["3. Feature Engineering<br/>log1p, Lags 1/2/4/8, Rolling 4w"]
-    FEAT --> SPLIT["4. Chronological Split<br/>Last 8 Weeks Holdout"]
+    RAW["1. Raw Sales CSV\ndata/sales_data.csv"] --> CLEAN["2. Clean & Resample\nWeekly Totals"]
+    CLEAN --> FEAT["3. Feature Engineering\nlog1p + Lags + Rolling"]
+    FEAT --> SPLIT["4. Chronological Split\n8-Week Holdout"]
 
-    subgraph TOURN["5. Per-State Model Tournament (43 States)"]
+    subgraph TOURN["5. Model Tournament (43 States)"]
         M1["ARIMA"]
         M2["Prophet"]
         M3["XGBoost"]
@@ -25,10 +31,10 @@ flowchart TB
     end
 
     SPLIT --> TOURN
-    TOURN --> EVAL["6. Metric Evaluation<br/>RMSE, WAPE, Bias, Accuracy"]
-    EVAL --> STORE["7. Artifact Store<br/>Best .pkl + CSV Report"]
-    STORE --> API["8. FastAPI Server<br/>/forecast /history /metrics"]
-    API --> UI["9. Interactive Dashboard<br/>frontend/index.html"]
+    TOURN --> EVAL["6. Evaluation\nRMSE / WAPE / Bias"]
+    EVAL --> STORE["7. Artifact Store\nBest .pkl + CSV"]
+    STORE --> API["8. FastAPI Server\n/forecast /history"]
+    API --> UI["9. Web Dashboard\nfrontend/index.html"]
 ```
 
 ---
